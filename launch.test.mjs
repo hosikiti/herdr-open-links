@@ -59,3 +59,68 @@ test("launches from the plugin root using Herdr's relative script filename", () 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), ['setup-keys']);
 });
+
+const mockHerdr = join(dir, 'herdr');
+writeFileSync(
+  mockHerdr,
+  `#!/bin/sh
+case "$*" in
+  'pane get test-pane')
+    printf '{"result":{"pane":{"cwd":"/tmp","scroll":{"offset_from_bottom":%s,"viewport_rows":12}}}}\\n' "$SCROLL_OFFSET"
+    ;;
+  'pane read test-pane --source recent-unwrapped --lines 12')
+    [ "$UNWRAPPED" = supported ] || exit 2
+    printf '%s\\n' "$OAUTH_URL"
+    ;;
+  'pane read test-pane --source visible')
+    printf '%s\\n' "$VISIBLE_TEXT"
+    ;;
+  'pane read test-pane --source visible --ansi')
+    printf '\\033]8;;https://example.test/hidden\\007Docs\\033]8;;\\007\\n'
+    ;;
+  *) exit 2 ;;
+esac
+`,
+  { mode: 0o700 },
+);
+
+const scopes = Array.from(
+  { length: 16 },
+  (_, i) => `https://www.googleapis.com/auth/example${i}`,
+).join('%20');
+const oauthUrl =
+  `https://accounts.google.com/o/oauth2/auth?scope=${scopes}` +
+  '&redirect_uri=http://localhost:65171&prompt=select_account+consent';
+const wrappedUrl = oauthUrl.match(/.{1,100}/g).join('\n');
+
+function scan(visibleText, scrollOffset = 0, unwrapped = 'supported') {
+  const result = spawnSync(
+    '/bin/sh',
+    [fileURLToPath(new URL('./launch.sh', import.meta.url)), 'scan'],
+    {
+      env: {
+        OPEN_LINKS_NODE: process.execPath,
+        HERDR_BIN_PATH: mockHerdr,
+        OPEN_LINKS_SOURCE_PANE: 'test-pane',
+        SCROLL_OFFSET: String(scrollOffset),
+        UNWRAPPED: unwrapped,
+        VISIBLE_TEXT: visibleText,
+        OAUTH_URL: oauthUrl,
+      },
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout).map((item) => item.value);
+}
+
+test('scans a soft-wrapped OAuth URL as one byte-for-byte target', () => {
+  assert.deepEqual(scan(wrappedUrl), [oauthUrl, 'https://example.test/hidden']);
+});
+
+test('uses the visible source when scrolled or unwrapping is unsupported', () => {
+  const visibleUrl = 'https://example.test/visible';
+  const expected = [visibleUrl, 'https://example.test/hidden'];
+  assert.deepEqual(scan(visibleUrl, 5), expected);
+  assert.deepEqual(scan(visibleUrl, 0, 'unsupported'), expected);
+});

@@ -15,6 +15,7 @@ if (Number(process.versions.node.split('.')[0]) < 18) {
 function runHerdr(args, extraEnv = {}) {
   return execFileSync(herdr, args, {
     encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 10000,
     maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, ...extraEnv },
@@ -76,14 +77,35 @@ function scanSourcePane() {
     throw new Error('Cannot determine the source folder.');
   }
 
-  const readArgs = ['pane', 'read', paneId, '--source', 'visible'];
-  const text = runHerdr(readArgs);
+  const visibleArgs = ['pane', 'read', paneId, '--source', 'visible'];
+  let text;
+  const scroll = pane.scroll;
+
+  // At the live edge, ask Herdr to join soft wraps within the viewport rows.
+  // A scrolled pane needs the visible source to capture the rows on screen.
+  if (scroll?.offset_from_bottom === 0 && scroll.viewport_rows > 0) {
+    const unwrappedArgs = [
+      'pane',
+      'read',
+      paneId,
+      '--source',
+      'recent-unwrapped',
+      '--lines',
+      String(scroll.viewport_rows),
+    ];
+    try {
+      text = runHerdr(unwrappedArgs);
+    } catch {
+      // Older Herdr versions may only support the visible source.
+    }
+  }
+
+  text ??= runHerdr(visibleArgs);
   let ansi = '';
 
-  // The visible source is passive: it avoids scrolling agent panes to read history.
   // ANSI supplies hidden OSC 8 destinations; if unavailable, plain text still works.
   try {
-    ansi = runHerdr([...readArgs, '--ansi']);
+    ansi = runHerdr([...visibleArgs, '--ansi']);
   } catch {
     // Older or unavailable ANSI snapshots can safely be skipped.
   }
