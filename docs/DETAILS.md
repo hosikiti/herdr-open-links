@@ -70,10 +70,11 @@ requests modifier-aware input using the [Kitty keyboard protocol](https://sw.kov
 and restores the previous mode when it closes. This requires Herdr and the
 outer terminal to preserve Shift+Enter as a distinct key.
 
-The plugin tries up to four continuation lines for existing local paths and
-web URLs cut at the pane edge with path/query-shaped continuations; reconstructed targets are
-marked `↪`. Ambiguous line breaks cannot always be recovered. A two-row preview
-of the selected destination appears below the list.
+At the live edge, the plugin asks Herdr to join terminal soft wraps within the
+viewport before extracting links. For remaining line breaks, the plugin tries
+up to four continuation lines for existing local paths and web URLs with
+path/query-shaped continuations. Targets joined by the plugin are marked `↪`.
+A two-row preview of the selected destination appears below the list.
 
 Extraction happens locally. The plugin does not fetch URLs, use the clipboard,
 or save scanned pane contents. Choosing a web target opens it in your browser.
