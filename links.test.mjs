@@ -17,6 +17,12 @@ test('web links keep queries/fragments and remove Markdown punctuation', () => {
     'https://example.com/a_(b)?x=1&y=2#part',
   ]);
 });
+test('a colon after a web link is prose, not part of the URL', () => {
+  assert.deepEqual(
+    values('1. https://github.com/org/repo/pull/2941: all checks green.'),
+    ['https://github.com/org/repo/pull/2941'],
+  );
+});
 test('file URLs decode spaces and use local paths', () => {
   assert.deepEqual(values(pathToFileURL(file).href), [file]);
 });

@@ -17,7 +17,7 @@ const TARGET_TOKEN =
 
 /** Remove surrounding prose punctuation, keeping balanced brackets in URLs. */
 export function clean(value) {
-  let cleaned = value.trim().replace(/[.,;]+$/, '');
+  let cleaned = value.trim().replace(/[.,;:]+$/, '');
   const brackets = [
     [')', '('],
     [']', '['],
