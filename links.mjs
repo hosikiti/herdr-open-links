@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
-const MAX_CONTINUATION_LINES = 4;
+const MAX_PATH_CONTINUATION_LINES = 4;
 const MIN_WRAPPED_URL_LENGTH = 60;
 
 // OSC 8: ESC ] 8 ; parameters ; destination, terminated by BEL or ESC backslash.
@@ -83,15 +83,53 @@ export function target(value, cwd) {
   return null;
 }
 
-function recoverContinuation(value, row, lines, cwd, wrapped) {
+const WEB_CONTINUATION = /^\s*([^\s<>"'\x60]+)/;
+
+function recoverWeb(value, row, lines, wrapped) {
+  if (value.length < MIN_WRAPPED_URL_LENGTH && !wrapped) return null;
+
+  // Visible snapshots lack soft-wrap flags. Use the first row's width
+  // (including any prompt) and stop after the first short continuation.
+  const width = lines[row].trimEnd().length;
   let joined = value;
-  let webJoined = value;
-  let webOpen = true;
+  let end = row;
+  for (let i = row + 1; i < lines.length; i++) {
+    const match = lines[i].match(WEB_CONTINUATION);
+    const token = match?.[1];
+    if (!token || /^[*>│]|^file:\/\/|^~\//.test(token)) break;
+
+    // OAuth scopes and redirect parameters can start a row with a scheme.
+    if (/^https?:\/\//.test(token) && !/(?:%20|=)$/.test(joined)) break;
+    const query = joined.includes('?');
+    if (!query && /[.,;)]$/.test(joined)) break;
+    const opaqueQueryPart =
+      query &&
+      match[0].length === lines[i].length &&
+      (token.length === width || end > row || /[=&]$/.test(joined));
+    if (!/[/?&=%#]/.test(token) && !opaqueQueryPart) break;
+
+    joined += token;
+    end = i;
+    if (token.length !== width || match[0].length !== lines[i].length) break;
+  }
+
+  if (end === row || !target(joined)) return null;
+  // Don't offer nested scope URLs separately. Preserve later links on the row.
+  for (let i = row + 1; i <= end; i++) {
+    lines[i] = lines[i].replace(WEB_CONTINUATION, '');
+  }
+  return joined;
+}
+
+function recoverContinuation(value, row, lines, cwd, wrapped) {
+  if (/^https?:\/\//.test(value)) return recoverWeb(value, row, lines, wrapped);
+
+  let joined = value;
   let recovered = null;
 
   for (
     let offset = 1;
-    offset <= MAX_CONTINUATION_LINES && row + offset < lines.length;
+    offset <= MAX_PATH_CONTINUATION_LINES && row + offset < lines.length;
     offset++
   ) {
     const nextLine = lines[row + offset].trim();
@@ -101,7 +139,7 @@ function recoverContinuation(value, row, lines, cwd, wrapped) {
       break;
     }
 
-    // A wrapped URL ends at the first space; later words on that row are prose.
+    // A wrapped path ends at the first space; later words on that row are prose.
     const token = nextLine.split(/\s/, 1)[0];
     const joins = [joined + nextLine, `${joined} ${nextLine}`, joined + token];
     const pathJoin = joins.find((candidate) => {
@@ -116,28 +154,8 @@ function recoverContinuation(value, row, lines, cwd, wrapped) {
     joined += nextLine;
     const candidate = target(joined, cwd);
 
-    let webCandidate = null;
-    if (webOpen) {
-      webJoined += token;
-      webCandidate = target(webJoined, cwd);
-      webOpen = token === nextLine;
-    }
-
-    // An existing file is stronger evidence than a string that looks like a URL.
     if (!pathJoin && candidate && candidate.kind !== 'web') {
       recovered = joined;
-    }
-
-    // Real newlines lose wrap metadata. Only join long URLs when the next row
-    // looks like a path/query continuation; arbitrary words would be ambiguous.
-    const looksLikeWebContinuation =
-      webCandidate?.kind === 'web' &&
-      (value.length >= MIN_WRAPPED_URL_LENGTH || wrapped) &&
-      /[/?&=%#]/.test(token) &&
-      !/[.,;)]$/.test(value);
-
-    if (looksLikeWebContinuation) {
-      recovered = webJoined;
     }
   }
 

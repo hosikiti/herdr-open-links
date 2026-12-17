@@ -4,14 +4,20 @@ import { spawn } from 'node:child_process';
 
 // Exercise the actual picker's stdin decoder in a child process. A pipe marked
 // as a terminal avoids controlling a real app or opening a file/browser.
-function startPicker() {
+function startPicker(
+  first = 'https://example.com/first',
+  rows = 24,
+  columns = 80,
+) {
   const moduleUrl = new URL('./picker.mjs', import.meta.url).href;
   const source = `
     import { showPicker } from ${JSON.stringify(moduleUrl)};
     Object.defineProperty(process.stdin, 'isTTY', { value: true });
     process.stdin.setRawMode = () => {};
+    Object.defineProperty(process.stdout, 'rows', { value: ${rows} });
+    Object.defineProperty(process.stdout, 'columns', { value: ${columns} });
     showPicker([
-      { kind: 'web', value: 'https://example.com/first' },
+      { kind: 'web', value: ${JSON.stringify(first)} },
       { kind: 'web', value: 'https://example.com/second' },
     ]);
   `;
@@ -80,4 +86,29 @@ test('a fragmented Down-arrow sequence still selects the next target', async (t)
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.stdin.write('\x03');
   assert.equal(await exited, 0);
+});
+
+test('preview uses spare rows for a complete long URL', async (t) => {
+  const url =
+    'https://example.com/?scope=' + 'a'.repeat(700) + '&prompt=consent';
+  const child = startPicker(url, 16, 116);
+  t.after(() => child.kill());
+  const output = await waitForOutput(child, 'Open Links');
+  const lines = output.split('\r\n');
+  assert.equal(lines.slice(9).join(''), url);
+  assert.equal(lines.length, 16);
+});
+
+test('a full picker preserves both ends of an oversized URL', async (t) => {
+  const url =
+    'https://example.com/?scope=' + 'a'.repeat(700) + '&prompt=consent';
+  const child = startPicker(url, 12, 80);
+  t.after(() => child.kill());
+  const output = await waitForOutput(child, 'Open Links');
+  const lines = output.split('\r\n');
+  assert.equal(lines.length, 12);
+  assert.equal(
+    lines.slice(9).join(''),
+    url.slice(0, 115) + '…' + url.slice(-115),
+  );
 });
