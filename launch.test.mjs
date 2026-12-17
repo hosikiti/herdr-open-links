@@ -124,3 +124,10 @@ test('uses the visible source when scrolled or unwrapping is unsupported', () =>
   assert.deepEqual(scan(visibleUrl, 5), expected);
   assert.deepEqual(scan(visibleUrl, 0, 'unsupported'), expected);
 });
+
+test('keeps the entire OAuth URL in both visible-pane fallbacks', () => {
+  const visible = ('  ' + oauthUrl).match(/.{1,65}/g).join('\n');
+  const expected = [oauthUrl, 'https://example.test/hidden'];
+  assert.deepEqual(scan(visible, 5), expected);
+  assert.deepEqual(scan(visible, 0, 'unsupported'), expected);
+});

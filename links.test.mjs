@@ -128,3 +128,13 @@ test('joins a wrapped path when prose follows it on the next row', () => {
   ].join('\n');
   assert.deepEqual(values(text), [folder]);
 });
+
+test('keeps nested OAuth scopes together and stops before unrelated text', () => {
+  const first = 'https://example.com/auth?scope=one%20';
+  const url = first + 'https://example.org/read&state=' + 'a'.repeat(120);
+  const wrapped = url.match(new RegExp('.{1,' + first.length + '}', 'g'));
+  assert.deepEqual(
+    values([...wrapped, 'Done', 'https://other.example/'].join('\n')),
+    ['https://other.example/', url],
+  );
+});

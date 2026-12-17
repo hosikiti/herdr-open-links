@@ -69,14 +69,20 @@ export function showPicker(items, initialError = '') {
       error || `${matches.length} targets · page ${page + 1}/${pageCount}`;
     lines.push('', clip(status, width));
 
-    // The list abbreviates long targets; the preview shows two additional rows.
-    const destination = displayText(shown[selected]?.value || '');
+    // Keep pagination stable and use all remaining rows for the preview.
+    const capacity = Math.max(0, rows - lines.length) * width;
+    const destination = Array.from(displayText(shown[selected]?.value || ''));
+    if (capacity && destination.length > capacity) {
+      // Keep the host and the final parameters visible.
+      const head = Math.floor(capacity / 2);
+      destination.splice(head, destination.length - capacity + 1, '…');
+    }
     for (
       let offset = 0;
-      offset < Math.min(destination.length, width * 2);
+      offset < Math.min(capacity, destination.length);
       offset += width
     ) {
-      lines.push(destination.slice(offset, offset + width));
+      lines.push(destination.slice(offset, offset + width).join(''));
     }
 
     process.stdout.write(lines.join('\r\n'));
